@@ -30,6 +30,9 @@ from .serializers import (
     RemotePostSerializer,
     RemoteAuthorCollectionSerializer,
 )
+
+import mimetypes
+from django.core.files.storage import default_storage
 def _absolute_url(request, url_value):
     if not url_value:
         return url_value
@@ -823,8 +826,6 @@ def author_posts_api(request, author_id):
         return Response({"error": "Unauthorized"}, status=status.HTTP_401_UNAUTHORIZED)
     author = get_object_or_404(Author, id=author_id)
 
-    if author.user is None:
-        sync_author_entries(author)
 
     posts = Entry.objects.filter(author=author, is_deleted=False, visibility="PUBLIC").order_by('-published_at')
     items = []
