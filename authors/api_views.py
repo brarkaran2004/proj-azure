@@ -290,6 +290,7 @@ def store_entry_payload(data):
     if image_url:
         defaults["remote_image_url"] = image_url
     entry, created = Entry.objects.get_or_create(fqid=entry_id, defaults=defaults)
+    
     if not created:
         for key, value in defaults.items():
             if key == "is_deleted":
@@ -745,7 +746,7 @@ def sync_author_entries(author):
         return
 
     base_url = f"{host.rstrip('/')}/authors/{author.id}/entries/"
-    print(author.id)
+    print(f"Syncing entries for author {author.id}")
 
     try:
         # Authenticated
@@ -775,16 +776,6 @@ def sync_author_entries(author):
                 if not entry_fqid:
                     continue
 
-                # Extract UUID
-                try:
-                    if "/entries/" in entry_fqid:
-                        entry_uuid = entry_fqid.rstrip('/').split('/')[-1]
-                    else:
-                        entry_uuid = entry_fqid
-                    uuid.UUID(entry_uuid)  # Verify valid UUID
-                except ValueError:
-                    continue
-
                 # Parse Date
                 published_dt = timezone.now()
                 if item.get("published"):
@@ -793,22 +784,84 @@ def sync_author_entries(author):
                     except:
                         pass
 
-                # Save to DB
-                Entry.objects.update_or_create(
-                    fqid=entry_fqid,
-                    defaults={
-                        "author": author,
-                        "title": item.get("title", "Untitled"),
-                        "description": item.get("description", ""),
-                        "content": item.get("content", ""),
-                        "content_type": item.get("contentType", "text/plain"),
-                        "visibility": item.get("visibility", "PUBLIC"),
-                        "published_at": published_dt,
-                        "fqid": entry_fqid,
-                        "source": item.get("source", entry_fqid),
-                        "origin": item.get("origin", entry_fqid),
-                    }
+                # Use EXACT SAME logic as store_entry_payload
+                visibility = item.get("visibility", "PUBLIC")
+                is_deleted = (
+                    str(visibility).upper() == "DELETED"
+                    or bool(item.get("deleted"))
+                    or bool(item.get("isDeleted"))
+                    or str(item.get("status", "")).lower() == "deleted"
                 )
+                title = item.get("title") or item.get("summary") or "Untitled Entry"
+                raw_content = item.get("content", "")
+                if "base64" in item.get("contentType", ""):
+                    raw_content = ""
+                    title = item.get("title") or item.get("summary") or "Untitled Entry"
+                
+                # Build defaults - EXACT SAME as store_entry_payload
+                defaults = {
+                    "author": author,
+                    "title": title,
+                    "summary": item.get("summary", title),
+                    "description": item.get("description", ""),
+                    "content": raw_content,
+                    "content_type": item.get("contentType", "text/plain"),
+                    "visibility": visibility,
+                    "is_deleted": is_deleted,  # Same logic!
+                    "source": item.get("source", entry_fqid),
+                    "origin": item.get("origin", entry_fqid),
+                }
+                
+                # Handle image if present (matching store_entry_payload logic)
+                image_url = None
+                if "image" in item and isinstance(item["image"], dict):
+                    image_url = item["image"].get("url")
+                elif "image" in item and isinstance(item["image"], str):
+                    image_url = item["image"]
+                
+                if image_url:
+                    defaults["remote_image_url"] = image_url
+                
+                # Use get_or_create with fqid - same as store_entry_payload
+                try:
+                    entry, created = Entry.objects.get_or_create(
+                        fqid=entry_fqid,
+                        defaults=defaults
+                    )
+                    
+                    # If entry already exists, update it - SIMPLER VERSION
+                    if not created:
+                        for key, value in defaults.items():
+                            # For is_deleted, use OR logic (once deleted, stay deleted)
+                            if key == "is_deleted":
+                                entry.is_deleted = entry.is_deleted or value
+                            else:
+                                setattr(entry, key, value)
+                        
+                        # Handle updated_at like store_entry_payload does
+                        updated_str = item.get("updated")
+                        updated_dt = parse_datetime(updated_str) if updated_str else None
+                        
+                        entry.save()
+                        
+                        # Update published_at and updated_at separately like store_entry_payload
+                        published_value = published_dt or entry.published_at
+                        updated_value = updated_dt or published_value or timezone.now()
+                        Entry.objects.filter(pk=entry.pk).update(
+                            published_at=published_value, 
+                            updated_at=updated_value
+                        )
+                        
+                        print(f"Updated entry: {entry_fqid}")
+                    else:
+                        # For new entries, set published_at
+                        entry.published_at = published_dt
+                        entry.save()
+                        print(f"Created entry: {entry_fqid}")
+                        
+                except Exception as e:
+                    print(f"Error processing entry {entry_fqid}: {e}")
+                    
     except Exception as e:
         print(f"Sync error for {author.display_name}: {e}")
 
