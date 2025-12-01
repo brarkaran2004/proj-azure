@@ -290,7 +290,6 @@ def store_entry_payload(data):
     if image_url:
         defaults["remote_image_url"] = image_url
     entry, created = Entry.objects.get_or_create(fqid=entry_id, defaults=defaults)
-    
     if not created:
         for key, value in defaults.items():
             if key == "is_deleted":
@@ -478,15 +477,18 @@ def _generate_variants(raw):
     return {v for v in vals if v and isinstance(v, str)}
 
 def _handle_inbox_comment(target_author, data):
+    print(f"DEBUG INBOX_COMMENT: Received comment for author: {target_author.id}")
+    print(f"DEBUG INBOX_COMMENT: Comment data: {data}")
+    
     author_data = data["author"]
     normalized_author = normalize_inbound_author(author_data)
+    print(f"DEBUG INBOX_COMMENT: Normalized author: {normalized_author}")
     
     remote_author = _get_or_create_remote_author(normalized_author)
+    print(f"DEBUG INBOX_COMMENT: Remote author: {remote_author.id}")
 
     entry_fqid = data.get("entry") or data.get("object")
-
-    if "/posts/" in entry_fqid:
-        entry_fqid = entry_fqid.replace("/posts/", "/entries/")
+    print(f"DEBUG INBOX_COMMENT: Entry FQID: {entry_fqid}")
 
     candidate_ids = _generate_variants(entry_fqid)
     uuid_candidates = [cid for cid in candidate_ids if _is_valid_uuid(cid)]
@@ -496,11 +498,14 @@ def _handle_inbox_comment(target_author, data):
         q_filter |= Q(id__in=uuid_candidates)
 
     if Entry.objects.filter(q_filter & (Q(is_deleted=True) | Q(visibility="DELETED"))).exists():
+        print(f"DEBUG INBOX_COMMENT: Blocked comment on deleted entry: {entry_fqid}")
         raise ValueError(f"Cannot comment on deleted entry: {entry_fqid}")
 
     published_dt = parse_datetime(data.get("published")) if data.get("published") else timezone.now()
+    print(f"DEBUG INBOX_COMMENT: Published date: {published_dt}")
 
     comment_id = data["id"]
+    print(f"DEBUG INBOX_COMMENT: Comment ID: {comment_id}")
 
     comment, created = Comment.objects.update_or_create(
         id=comment_id,
@@ -513,18 +518,24 @@ def _handle_inbox_comment(target_author, data):
             "entry": entry_fqid,
         },
     )
+    print(f"DEBUG INBOX_COMMENT: Comment {'created' if created else 'updated'}: {comment.id}")
 
 
 
 def _handle_inbox_like(target_author, data):
+    print(f"DEBUG INBOX_LIKE: Received like for author: {target_author.id}")
+    print(f"DEBUG INBOX_LIKE: Like data: {data}")
     
     author_data = data.get("author") or data.get("actor")
     if not author_data:
+        print("DEBUG INBOX_LIKE: Missing author/actor field")
         raise ValueError("Like missing 'actor' or 'author'")
     
     normalized_author = normalize_inbound_author(author_data)
+    print(f"DEBUG INBOX_LIKE: Normalized author: {normalized_author}")
     
     remote_author = _get_or_create_remote_author(normalized_author)
+    print(f"DEBUG INBOX_LIKE: Remote author: {remote_author.id}")
 
     object_fqid = data.get("object") or data.get("object_fqid")
     print(f"DEBUG INBOX_LIKE: Object FQID: {object_fqid}")
@@ -734,7 +745,7 @@ def sync_author_entries(author):
         return
 
     base_url = f"{host.rstrip('/')}/authors/{author.id}/entries/"
-    print(f"Syncing entries for author {author.id}")
+    print(author.id)
 
     try:
         # Authenticated
@@ -754,7 +765,6 @@ def sync_author_entries(author):
             )
 
         if response.status_code == 200:
-            print("DEBUG RAW JSON:", response.text)
             data = response.json()
 
             items = data.get("src", []) or data.get("items", []) or data.get("entries", [])
@@ -765,6 +775,16 @@ def sync_author_entries(author):
                 if not entry_fqid:
                     continue
 
+                # Extract UUID
+                try:
+                    if "/entries/" in entry_fqid:
+                        entry_uuid = entry_fqid.rstrip('/').split('/')[-1]
+                    else:
+                        entry_uuid = entry_fqid
+                    uuid.UUID(entry_uuid)  # Verify valid UUID
+                except ValueError:
+                    continue
+
                 # Parse Date
                 published_dt = timezone.now()
                 if item.get("published"):
@@ -773,84 +793,22 @@ def sync_author_entries(author):
                     except:
                         pass
 
-                # Use EXACT SAME logic as store_entry_payload
-                visibility = item.get("visibility", "PUBLIC")
-                is_deleted = (
-                    str(visibility).upper() == "DELETED"
-                    or bool(item.get("deleted"))
-                    or bool(item.get("isDeleted"))
-                    or str(item.get("status", "")).lower() == "deleted"
+                # Save to DB
+                Entry.objects.update_or_create(
+                    fqid=entry_fqid,
+                    defaults={
+                        "author": author,
+                        "title": item.get("title", "Untitled"),
+                        "description": item.get("description", ""),
+                        "content": item.get("content", ""),
+                        "content_type": item.get("contentType", "text/plain"),
+                        "visibility": item.get("visibility", "PUBLIC"),
+                        "published_at": published_dt,
+                        "fqid": entry_fqid,
+                        "source": item.get("source", entry_fqid),
+                        "origin": item.get("origin", entry_fqid),
+                    }
                 )
-                title = item.get("title") or item.get("summary") or "Untitled Entry"
-                raw_content = item.get("content", "")
-                if "base64" in item.get("contentType", ""):
-                    raw_content = ""
-                    title = item.get("title") or item.get("summary") or "Untitled Entry"
-                
-                # Build defaults - EXACT SAME as store_entry_payload
-                defaults = {
-                    "author": author,
-                    "title": title,
-                    "summary": item.get("summary", title),
-                    "description": item.get("description", ""),
-                    "content": raw_content,
-                    "content_type": item.get("contentType", "text/plain"),
-                    "visibility": visibility,
-                    "is_deleted": is_deleted,  # Same logic!
-                    "source": item.get("source", entry_fqid),
-                    "origin": item.get("origin", entry_fqid),
-                }
-                
-                # Handle image if present (matching store_entry_payload logic)
-                image_url = None
-                if "image" in item and isinstance(item["image"], dict):
-                    image_url = item["image"].get("url")
-                elif "image" in item and isinstance(item["image"], str):
-                    image_url = item["image"]
-                
-                if image_url:
-                    defaults["remote_image_url"] = image_url
-                
-                # Use get_or_create with fqid - same as store_entry_payload
-                try:
-                    entry, created = Entry.objects.get_or_create(
-                        fqid=entry_fqid,
-                        defaults=defaults
-                    )
-                    
-                    # If entry already exists, update it - SIMPLER VERSION
-                    if not created:
-                        for key, value in defaults.items():
-                            # For is_deleted, use OR logic (once deleted, stay deleted)
-                            if key == "is_deleted":
-                                entry.is_deleted = entry.is_deleted or value
-                            else:
-                                setattr(entry, key, value)
-                        
-                        # Handle updated_at like store_entry_payload does
-                        updated_str = item.get("updated")
-                        updated_dt = parse_datetime(updated_str) if updated_str else None
-                        
-                        entry.save()
-                        
-                        # Update published_at and updated_at separately like store_entry_payload
-                        published_value = published_dt or entry.published_at
-                        updated_value = updated_dt or published_value or timezone.now()
-                        Entry.objects.filter(pk=entry.pk).update(
-                            published_at=published_value, 
-                            updated_at=updated_value
-                        )
-                        
-                        print(f"Updated entry: {entry_fqid}")
-                    else:
-                        # For new entries, set published_at
-                        entry.published_at = published_dt
-                        entry.save()
-                        print(f"Created entry: {entry_fqid}")
-                        
-                except Exception as e:
-                    print(f"Error processing entry {entry_fqid}: {e}")
-                    
     except Exception as e:
         print(f"Sync error for {author.display_name}: {e}")
 

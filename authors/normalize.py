@@ -1,5 +1,9 @@
 from urllib.parse import urlparse
 
+# The following normailzer file is revised by ChatGPT, OpenAI, "How do we normalize data sent from other nodes so our code doesn't crash? ", 2025-11-20
+
+
+
 def canonical_url(url):
     if not url:
         return None
