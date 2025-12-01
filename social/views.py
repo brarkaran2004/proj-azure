@@ -112,6 +112,20 @@ def follow_toggle(request, target_id):
 
 
 # Comments API (split: list vs create)
+def _entry_block_response(request, author_serial=None, entry_serial=None, message=None, status_code=410):
+    payload = {"error": True}
+    if message:
+        payload["message"] = message
+    if request.headers.get("x-requested-with") == "XMLHttpRequest":
+        return JsonResponse(payload, status=status_code)
+    if message:
+        messages.error(request, message)
+    if author_serial and entry_serial:
+        return _safe_back_to_entry(request, author_serial, entry_serial)
+    next_url = request.POST.get("next") or request.GET.get("next") or request.META.get("HTTP_REFERER")
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    return redirect("home")
 
 @require_GET
 @login_required
@@ -143,17 +157,18 @@ def create_entry_comment(request, author_serial, entry_serial):
     entry = svc.get_entry(author_serial, entry_serial)
     entry_fqid, _ = svc.entry_fqid_aliases(entry, request)
 
+    if entry.is_deleted or entry.visibility == "DELETED":
+        return _entry_block_response(
+            request,
+            author_serial,
+            entry_serial,
+            "This entry has been deleted; you cannot comment on it.",
+        )
+
     if not svc.can_comment_on(request.user, entry):
-        # Non-AJAX → redirect with message; AJAX → 403 JSON
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             return HttpResponseForbidden("Not allowed to comment on this entry.")
-            '''
-            return JsonResponse({
-                "error": True,
-                "message": "Not allowed to comment on this entry. It may have been deleted."
-            }, status=403)
-            '''
-        messages.error(request, "You can’t comment on this entry.")
+        messages.error(request, "You can't comment on this entry.")
         return _safe_back_to_entry(request, author_serial, entry_serial)
 
     text = request.POST.get("comment")
@@ -173,7 +188,6 @@ def create_entry_comment(request, author_serial, entry_serial):
     me_author = svc.get_author_for_user(request.user)
     svc.add_comment(request=request, me_author=me_author, entry_fqid=entry_fqid, text=text)
 
-    # AJAX → JSON; non-AJAX → redirect (PRG)
     if request.headers.get("x-requested-with") == "XMLHttpRequest":
         return JsonResponse({"ok": True, "message": "Comment posted."}, status=201)
 
@@ -182,7 +196,6 @@ def create_entry_comment(request, author_serial, entry_serial):
 
 
 def list_entry_fqid_comments(request, entry_fqid):
-    """Open endpoint for federated/remote access by FQID."""
     comments = Comment.objects.filter(entry=entry_fqid).order_by("published")
     return JsonResponse({
         "comments": [
@@ -225,16 +238,18 @@ def create_entry_like(request, author_serial, entry_serial):
     entry = svc.get_entry(author_serial, entry_serial)
     entry_fqid, _ = svc.entry_fqid_aliases(entry, request)
 
+    if entry.is_deleted or entry.visibility == "DELETED":
+        return _entry_block_response(
+            request,
+            author_serial,
+            entry_serial,
+            "This entry has been deleted; you cannot like it.",
+        )
+
     if not svc.can_like_entry(request.user, entry):
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             return HttpResponseForbidden("Not allowed to comment on this entry.")
-            '''
-            return JsonResponse({
-                "error": True,
-                "message": "Not allowed to like this entry. It may have been deleted."
-            }, status=403)
-            '''
-        messages.error(request, "You can’t like this entry.")
+        messages.error(request, "You can't like this entry.")
         return _safe_back_to_entry(request, author_serial, entry_serial)
 
     me_author = svc.get_author_for_user(request.user)
@@ -280,19 +295,25 @@ def list_comment_likes(request, comment_fqid):
     })
 
 
-
-"""
-We used cursor to generate code and help us implement likes on comments. (Help resolve issues with likes on comments).
-"""
 @require_POST
 @login_required
 def create_comment_like(request, comment_fqid):
-    # Make sure the comment exists locally (optional, but nice)
-    get_object_or_404(Comment, id=comment_fqid)
+    comment = get_object_or_404(Comment, id=comment_fqid)
+
+    entry_lookup = [str(comment.entry)]
+    base_entry = str(comment.entry).rstrip("/")
+    if base_entry and base_entry not in entry_lookup:
+        entry_lookup.append(base_entry)
+    if base_entry and f"{base_entry}/" not in entry_lookup:
+        entry_lookup.append(f"{base_entry}/")
+    entry = Entry.objects.filter(fqid__in=entry_lookup).first()
+    if entry and (entry.is_deleted or entry.visibility == "DELETED"):
+        return _entry_block_response(
+            request,
+            message="This comment belongs to a deleted entry; you cannot like it.",
+        )
 
     me_author = svc.get_author_for_user(request.user)
-
-    # No self-like restriction (you said it’s allowed)
 
     created = svc.add_like(request=request, me_author=me_author, object_fqid=comment_fqid)
 

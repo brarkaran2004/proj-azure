@@ -1,4 +1,37 @@
 (function () {
+    function showToast(message) {
+        if (!message) return;
+        const existing = document.querySelector(".sd-toast");
+        if (existing) existing.remove();
+        const toast = document.createElement("div");
+        toast.className = "sd-toast";
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        requestAnimationFrame(function () {
+            toast.classList.add("visible");
+        });
+        setTimeout(function () {
+            toast.classList.remove("visible");
+            setTimeout(function () {
+                if (toast.parentNode) {
+                    toast.parentNode.removeChild(toast);
+                }
+            }, 200);
+        }, 3200);
+    }
+
+    function handleJsonResponse(res, fallbackMessage) {
+        return res.json().catch(function () {
+            return {};
+        }).then(function (data) {
+            if (!res.ok) {
+                showToast(data.message || fallbackMessage);
+                throw new Error("Request failed");
+            }
+            return data;
+        });
+    }
+
     function wireEntryLike(form) {
         const button = form.querySelector("button[type='submit']");
         if (!button) return;
@@ -13,8 +46,8 @@
                 body: data,
                 headers: { "X-Requested-With": "XMLHttpRequest" }
             }).then(function (res) {
-                if (!res.ok) return;
-
+                return handleJsonResponse(res, "This entry is not available to like.");
+            }).then(function () {
                 const label = document.querySelector(".entry-likes-count");
                 if (label) {
                     const current = parseInt(label.dataset.count || "0", 10);
@@ -44,8 +77,8 @@
                 body: data,
                 headers: { "X-Requested-With": "XMLHttpRequest" }
             }).then(function (res) {
-                if (!res.ok) return;
-
+                return handleJsonResponse(res, "This comment is not available to like.");
+            }).then(function () {
                 if (commentId) {
                     const selector = '.comment-likes-count[data-comment-id="' + commentId + '"]';
                     const label = document.querySelector(selector);
@@ -92,10 +125,8 @@
                 body: data,
                 headers: { "X-Requested-With": "XMLHttpRequest" }
             }).then(function (res) {
-                if (!res.ok) return res.text().then(function () {}); // swallow
-
-                // After successful POST (redirect handled by fetch),
-                // fetch the page again and replace only the comments section.
+                return handleJsonResponse(res, "Unable to post this comment.");
+            }).then(function () {
                 return fetch(window.location.href, {
                     method: "GET",
                     headers: { "X-Requested-With": "XMLHttpRequest" }

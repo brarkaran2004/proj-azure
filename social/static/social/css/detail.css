@@ -325,3 +325,33 @@ body.dark-mode article img {
   border-radius: 6px;
   box-shadow: 0 1px 4px rgba(0,0,0,0.4);
 }
+
+.sd-toast {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  background: #ffffff;
+  color: #2c3e50;
+  border-left: 4px solid #e74c3c;
+  padding: 12px 16px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 1100;
+  max-width: 320px;
+  font-weight: 600;
+}
+
+.sd-toast.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+body.dark-mode .sd-toast {
+  background: #1e1e1e;
+  color: #ffffff;
+  border-color: #ff6b6b;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
