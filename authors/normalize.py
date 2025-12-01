@@ -99,6 +99,12 @@ def normalize_inbound_post(data):
             author_uuid = author.get("pk") or author["id"].rstrip("/").split("/")[-1]
             entry_id = f"{host}/authors/{author_uuid}/entries/{entry_id}/"
 
+    if "/posts/" in entry_id and author:
+        host = (author.get("host") or "").rstrip("/")
+        author_uuid = author.get("pk") or author["id"].rstrip("/").split("/")[-1]
+        temp_id = entry_id.rstrip("/").split("/")[-1]
+        entry_id = f"{host}/authors/{author_uuid}/entries/{temp_id}"
+
     return {
         "id": entry_id,
         "title": data.get("title") or data.get("summary") or "Untitled",

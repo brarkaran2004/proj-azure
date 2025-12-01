@@ -478,18 +478,15 @@ def _generate_variants(raw):
     return {v for v in vals if v and isinstance(v, str)}
 
 def _handle_inbox_comment(target_author, data):
-    print(f"DEBUG INBOX_COMMENT: Received comment for author: {target_author.id}")
-    print(f"DEBUG INBOX_COMMENT: Comment data: {data}")
-    
     author_data = data["author"]
     normalized_author = normalize_inbound_author(author_data)
-    print(f"DEBUG INBOX_COMMENT: Normalized author: {normalized_author}")
     
     remote_author = _get_or_create_remote_author(normalized_author)
-    print(f"DEBUG INBOX_COMMENT: Remote author: {remote_author.id}")
 
     entry_fqid = data.get("entry") or data.get("object")
-    print(f"DEBUG INBOX_COMMENT: Entry FQID: {entry_fqid}")
+
+    if "/posts/" in entry_fqid:
+        entry_fqid = entry_fqid.replace("/posts/", "/entries/")
 
     candidate_ids = _generate_variants(entry_fqid)
     uuid_candidates = [cid for cid in candidate_ids if _is_valid_uuid(cid)]
@@ -499,14 +496,11 @@ def _handle_inbox_comment(target_author, data):
         q_filter |= Q(id__in=uuid_candidates)
 
     if Entry.objects.filter(q_filter & (Q(is_deleted=True) | Q(visibility="DELETED"))).exists():
-        print(f"DEBUG INBOX_COMMENT: Blocked comment on deleted entry: {entry_fqid}")
         raise ValueError(f"Cannot comment on deleted entry: {entry_fqid}")
 
     published_dt = parse_datetime(data.get("published")) if data.get("published") else timezone.now()
-    print(f"DEBUG INBOX_COMMENT: Published date: {published_dt}")
 
     comment_id = data["id"]
-    print(f"DEBUG INBOX_COMMENT: Comment ID: {comment_id}")
 
     comment, created = Comment.objects.update_or_create(
         id=comment_id,
@@ -519,24 +513,18 @@ def _handle_inbox_comment(target_author, data):
             "entry": entry_fqid,
         },
     )
-    print(f"DEBUG INBOX_COMMENT: Comment {'created' if created else 'updated'}: {comment.id}")
 
 
 
 def _handle_inbox_like(target_author, data):
-    print(f"DEBUG INBOX_LIKE: Received like for author: {target_author.id}")
-    print(f"DEBUG INBOX_LIKE: Like data: {data}")
     
     author_data = data.get("author") or data.get("actor")
     if not author_data:
-        print("DEBUG INBOX_LIKE: Missing author/actor field")
         raise ValueError("Like missing 'actor' or 'author'")
     
     normalized_author = normalize_inbound_author(author_data)
-    print(f"DEBUG INBOX_LIKE: Normalized author: {normalized_author}")
     
     remote_author = _get_or_create_remote_author(normalized_author)
-    print(f"DEBUG INBOX_LIKE: Remote author: {remote_author.id}")
 
     object_fqid = data.get("object") or data.get("object_fqid")
     print(f"DEBUG INBOX_LIKE: Object FQID: {object_fqid}")
