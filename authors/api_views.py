@@ -795,7 +795,7 @@ def sync_author_entries(author):
 
                 # Save to DB
                 Entry.objects.update_or_create(
-                    id=entry_uuid,
+                    fqid=entry_fqid,
                     defaults={
                         "author": author,
                         "title": item.get("title", "Untitled"),
