@@ -765,6 +765,7 @@ def sync_author_entries(author):
             )
 
         if response.status_code == 200:
+            print("DEBUG RAW JSON:", response.text)
             data = response.json()
 
             items = data.get("src", []) or data.get("items", []) or data.get("entries", [])
