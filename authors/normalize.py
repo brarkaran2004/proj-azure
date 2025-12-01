@@ -103,7 +103,7 @@ def normalize_inbound_post(data):
         host = (author.get("host") or "").rstrip("/")
         author_uuid = author.get("pk") or author["id"].rstrip("/").split("/")[-1]
         temp_id = entry_id.rstrip("/").split("/")[-1]
-        entry_id = f"{host}/authors/{author_uuid}/entries/{temp_id}/"
+        entry_id = f"{host}/authors/{author_uuid}/entries/{temp_id}"
 
     return {
         "id": entry_id,
