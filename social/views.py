@@ -146,10 +146,13 @@ def create_entry_comment(request, author_serial, entry_serial):
     if not svc.can_comment_on(request.user, entry):
         # Non-AJAX → redirect with message; AJAX → 403 JSON
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
+            return HttpResponseForbidden("Not allowed to comment on this entry.")
+            '''
             return JsonResponse({
                 "error": True,
                 "message": "Not allowed to comment on this entry. It may have been deleted."
             }, status=403)
+            '''
         messages.error(request, "You can’t comment on this entry.")
         return _safe_back_to_entry(request, author_serial, entry_serial)
 
@@ -224,10 +227,13 @@ def create_entry_like(request, author_serial, entry_serial):
 
     if not svc.can_like_entry(request.user, entry):
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
+            return HttpResponseForbidden("Not allowed to comment on this entry.")
+            '''
             return JsonResponse({
                 "error": True,
                 "message": "Not allowed to like this entry. It may have been deleted."
             }, status=403)
+            '''
         messages.error(request, "You can’t like this entry.")
         return _safe_back_to_entry(request, author_serial, entry_serial)
 

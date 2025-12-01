@@ -277,30 +277,6 @@
 
     });
 
-    document.querySelector('.comment-form')?.addEventListener('submit', function(e) {
-        e.preventDefault();
-        fetch(this.action, {
-            method: 'POST',
-            headers: {'X-Requested-With': 'XMLHttpRequest'},
-            body: new FormData(this)
-        })
-        .then(r => r.json())
-        .then(data => data.error && alert('Error: ' + data.message));
-        this.submit();
-    });
-
-    document.querySelector('.js-like-entry-form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        fetch(this.action, {
-            method: 'POST',
-            headers: {'X-Requested-With': 'XMLHttpRequest'},
-            body: new FormData(this)
-        })
-        .then(r => r.json())
-        .then(data => data.error && alert('Error: ' + data.message));
-        this.submit();
-    });
-
 </script>
 
 
