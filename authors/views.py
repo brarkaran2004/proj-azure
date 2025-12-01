@@ -47,7 +47,6 @@ def profile_view(request, author_id):
     if author.user is None:
         # We assume if user is None, it's a remote author
         sync_author_with_remote(author)
-        sync_author_entries(author)
 
     # Get all entries by this author (including deleted ones) and order
     # by both `-updated_at` and `-published_at` for proper sorting.
